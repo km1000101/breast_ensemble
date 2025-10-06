@@ -168,6 +168,7 @@ def predict_image(models_dict: Dict[str, nn.Module], image: Image.Image) -> Tupl
     class_labels = ['Healthy', 'Sick']
     per_model = {}
     all_probs = None
+    votes_sick = 0
     for name, model in models_dict.items():
         size = MODEL_CONFIGS[name]['input_size']
         transform = get_transform(size)
@@ -182,6 +183,7 @@ def predict_image(models_dict: Dict[str, nn.Module], image: Image.Image) -> Tupl
             'confidence': float(np.max(probs)),
         }
         all_probs = probs if all_probs is None else all_probs + probs
+        votes_sick += 1 if int(np.argmax(probs)) == 1 else 0
 
     ensemble = None
     if all_probs is not None and len(per_model) > 0:
@@ -192,7 +194,17 @@ def predict_image(models_dict: Dict[str, nn.Module], image: Image.Image) -> Tupl
             'pred_label': ['Healthy', 'Sick'][int(np.argmax(ens))],
             'confidence': float(np.max(ens)),
         }
-    return per_model, ensemble
+    # Add agreement metrics
+    num_models = len(per_model)
+    if num_models > 0:
+        agree_frac = max(votes_sick, num_models - votes_sick) / float(num_models)
+    else:
+        agree_frac = 0.0
+    return per_model, ensemble, {
+        'num_models': num_models,
+        'votes_sick': votes_sick,
+        'agree_fraction': agree_frac,
+    }
 
 
 app = Flask(__name__)
@@ -270,22 +282,14 @@ def index():
             flash('No models loaded. Place .pth files under mri/ and reload.', 'error')
             return redirect(request.url)
 
-        per_model, ensemble = predict_image(MODELS_CACHE, image)
+        per_model, ensemble, agreement_stats = predict_image(MODELS_CACHE, image)
 
         # Threshold settings
-        strategy = (request.form.get('strategy') or 'max_prob').strip()
-        # Per-model threshold
-        try:
-            tm_str = request.form.get('threshold_model', '').strip()
-            threshold_model = float(tm_str) if tm_str else 0.6
-        except Exception:
-            threshold_model = 0.6
-        # Ensemble threshold
-        try:
-            te_str = request.form.get('threshold_ensemble', '').strip()
-            threshold_ensemble = float(te_str) if te_str else threshold_model
-        except Exception:
-            threshold_ensemble = threshold_model
+        strategy = 'max_prob'
+        # Fixed defaults (no user inputs)
+        min_agreement = 0.6
+        threshold_model = 0.75
+        threshold_ensemble = 0.75
 
         def margin_score(probs: np.ndarray) -> float:
             # confidence margin between top-1 and top-2
@@ -294,22 +298,99 @@ def index():
                 return float(sorted_probs[0] - sorted_probs[1])
             return float(sorted_probs[0])
 
-        def apply_threshold(item, threshold_value: float):
+        def entropy_score(probs: np.ndarray) -> float:
+            eps = 1e-12
+            p = np.clip(probs, eps, 1.0)
+            return float(-np.sum(p * np.log(p)))
+
+        def apply_threshold(item, threshold_value: float, context: Dict = None):
             if item is None:
                 return None
+            unknown_reason = None
             if strategy == 'margin':
                 score = margin_score(np.array(item['probs']))
                 is_known = score >= threshold_value
+                if not is_known:
+                    unknown_reason = f"Low margin ({score:.3f} < {threshold_value:.3f})"
+            elif strategy == 'entropy':
+                ent = entropy_score(np.array(item['probs']))
+                # Lower entropy = more certain. Unknown if entropy exceeds threshold
+                is_known = ent <= threshold_value
+                if not is_known:
+                    unknown_reason = f"High entropy ({ent:.3f} > {threshold_value:.3f})"
+            elif strategy == 'agreement':
+                # Use global agreement across models
+                agree_fraction = (context or {}).get('agree_fraction', 0.0)
+                is_known = agree_fraction >= min_agreement
+                if not is_known:
+                    unknown_reason = f"Low agreement ({agree_fraction:.2f} < {min_agreement:.2f})"
             else:
                 is_known = item['confidence'] >= threshold_value
+                if not is_known:
+                    unknown_reason = f"Low confidence ({item['confidence']:.3f} < {threshold_value:.3f})"
             out = dict(item)
             out['display_label'] = item['pred_label'] if is_known else 'Unknown'
             out['threshold_used'] = threshold_value
             out['strategy_used'] = strategy
+            if not is_known and unknown_reason:
+                out['unknown_reason'] = unknown_reason
             return out
 
-        per_model = {k: apply_threshold(v, threshold_model) for k, v in per_model.items()}
-        ensemble = apply_threshold(ensemble, threshold_ensemble)
+        per_model = {k: apply_threshold(v, threshold_model, agreement_stats) for k, v in per_model.items()}
+        ensemble = apply_threshold(ensemble, threshold_ensemble, agreement_stats)
+
+        # Build lightweight clinical insights from ensemble confidence and agreement
+        def build_clinical_insights(per_model_dict, ensemble_dict, agreement_dict):
+            if not ensemble_dict:
+                return None
+            ens_conf = ensemble_dict.get('confidence', 0.0)
+            agree = (agreement_dict or {}).get('agree_fraction', 0.0)
+            # Aggregate model certainty via average margin
+            margins = []
+            entropies = []
+            for item in per_model_dict.values():
+                probs = np.array(item['probs'])
+                margins.append(margin_score(probs))
+                entropies.append(entropy_score(probs))
+            avg_margin = float(np.mean(margins)) if margins else 0.0
+            avg_entropy = float(np.mean(entropies)) if entropies else 0.0
+
+            # Risk categorization by ensemble confidence with agreement as moderator
+            if ens_conf >= 0.9 and agree >= 0.75:
+                risk = 'High'
+                action = 'Recommend urgent diagnostic workup and targeted imaging.'
+            elif ens_conf >= 0.75 and agree >= 0.6:
+                risk = 'Elevated'
+                action = 'Recommend additional diagnostic imaging and clinical correlation.'
+            elif ens_conf <= 0.25 and agree >= 0.6:
+                risk = 'Low'
+                action = 'Findings likely benign; consider routine surveillance per protocol.'
+            else:
+                risk = 'Indeterminate'
+                action = 'Ambiguous evidence; consider second reader, additional views, or short-interval follow-up.'
+
+            # Uncertainty flags
+            flags = []
+            if agree < 0.6:
+                flags.append(f"Low inter-model agreement ({agree*100:.0f}%)")
+            if avg_margin < 0.2:
+                flags.append(f"Small class margin (avg {avg_margin:.2f})")
+            if avg_entropy > 0.6:
+                flags.append(f"High predictive entropy (avg {avg_entropy:.2f})")
+
+            summary = (
+                f"Ensemble confidence {ens_conf*100:.0f}% | Agreement {agree*100:.0f}% | "
+                f"Avg margin {avg_margin:.2f} | Avg entropy {avg_entropy:.2f}"
+            )
+
+            return {
+                'risk_category': risk,
+                'suggested_action': action,
+                'evidence_summary': summary,
+                'flags': flags,
+            }
+
+        clinical_insights = build_clinical_insights(per_model, ensemble, agreement_stats)
 
         # Add Grad-CAM overlays per model
         gradcams = {}
@@ -328,10 +409,13 @@ def index():
             image_preview=True,
             per_model=per_model,
             ensemble=ensemble,
+            agreement=agreement_stats,
+            insights=clinical_insights,
             gradcams=gradcams,
             strategy=strategy,
             threshold_model=threshold_model,
             threshold_ensemble=threshold_ensemble,
+            min_agreement=min_agreement,
         )
 
     return render_template('index.html', image_preview=False, strategy='max_prob')
