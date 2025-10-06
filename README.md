@@ -1,4 +1,4 @@
-Breast MRI Ensemble App
+Breast Cancer Detection via MRI Ensemble Techniques
 =======================
 
 Run locally (Streamlit)
