@@ -3,7 +3,7 @@ class PlasmaBackground {
   constructor(container, options = {}) {
     this.container = container;
     this.options = {
-      color: options.color || '#7aa2f7',
+      color: options.color || '#4C17FD',
       speed: options.speed || 1,
       direction: options.direction || 'forward',
       scale: options.scale || 0.5,
@@ -259,7 +259,7 @@ document.addEventListener('DOMContentLoaded', function() {
   const body = document.body;
   if (body) {
     new PlasmaBackground(body, {
-      color: '#261268',
+      color: '#4C17FD',
       speed: 0.8,
       opacity: 0.15,
       mouseInteractive: false
