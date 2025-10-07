@@ -3,13 +3,76 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Breast MRI Ensemble</title>
+    <title>Breast Imaging AI Suite</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&display=swap" rel="stylesheet">
+    <style>
+      :root { --bg:#0b0f14; --card:#121822; --muted:#a3b3c2; --text:#ffffff; --accent:#7aa2f7; --accent-2:#9ece6a; }
+      html, body { height:100%; }
+      body { background: var(--bg); color: var(--text); font-family: 'Inter', system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, 'Helvetica Neue', Arial, 'Noto Sans'; position: relative; }
+      * { color: var(--text) !important; }
+      .text-muted, .subtle { color: var(--muted) !important; }
+      .card-title, .card-text, h1, h2, h3, h4, h5, h6, p, div, span, label, small { color: var(--text) !important; }
+      .alert { color: var(--text) !important; }
+      .badge { color: var(--text) !important; }
+      .glass { background: rgba(18, 24, 34, 0.8); border: 1px solid rgba(122, 162, 247, 0.08); box-shadow: 0 10px 30px rgba(0,0,0,0.35); backdrop-filter: blur(10px); border-radius: 16px; }
+      .title-gradient { background: linear-gradient(135deg, var(--accent), #c099ff 40%, var(--accent-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+      .subtle { color: var(--muted) !important; }
+      .btn-primary { background: linear-gradient(135deg, #3d68ff, #7aa2f7); border: 0; box-shadow: 0 10px 20px rgba(58, 110, 255, 0.3); border-radius: 12px; }
+      .btn-primary:hover { transform: translateY(-1px); filter: brightness(1.05); }
+      .btn { transition: all .25s ease; border-radius: 12px; }
+      .card { background: var(--card); border: 1px solid rgba(255,255,255,0.06); border-radius: 16px; overflow: hidden; transition: transform .25s ease, box-shadow .25s ease, border-color .25s ease; }
+      .card:hover { transform: translateY(-2px); box-shadow: 0 14px 40px rgba(0,0,0,0.4); border-color: rgba(122,162,247,0.18); }
+      .form-control, .form-select { background: rgba(255,255,255,0.04); color: var(--text); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; }
+      .form-control::file-selector-button { background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); color: var(--text); border-radius: 10px; }
+      .progress { background: rgba(255,255,255,0.06); border-radius: 10px; height: 10px; }
+      .progress-bar { background: linear-gradient(90deg, #34d399, #10b981); transition: width .6s ease; }
+      .progress-bar.bg-success { background: linear-gradient(90deg, #7aa2f7, #34d399); }
+      .divider { height: 1px; background: linear-gradient(90deg, transparent, rgba(255,255,255,0.06), transparent); margin: 24px 0; }
+      .hero { position: relative; padding-top: 36px; padding-bottom: 12px; }
+      .orb { position: absolute; width: 180px; height: 180px; border-radius: 50%; filter: blur(40px); opacity: .16; animation: float 8s ease-in-out infinite; }
+      .orb.one { background: #7aa2f7; top: -30px; left: -40px; animation-delay: .3s; }
+      .orb.two { background: #34d399; top: -40px; right: 0; animation-delay: 1.1s; }
+      @keyframes float { 0%, 100% { transform: translateY(0) translateX(0);} 50% { transform: translateY(-10px) translateX(6px);} }
+      a { color: var(--accent); }
+    </style>
   </head>
   <body>
     <div class="container py-4">
-      <h1 class="mb-3">Breast Cancer Detection (MRI) – Ensemble</h1>
-      <p class="text-muted">Models: DenseNet121, EfficientNetB0, ResNet50, EfficientNetB3</p>
+      <div class="hero glass p-4 p-md-5 position-relative overflow-hidden mb-3">
+        <div class="orb one"></div>
+        <div class="orb two"></div>
+        <div class="d-flex flex-wrap align-items-center justify-content-between">
+          <div class="mb-3 mb-md-0">
+            <h1 class="mb-1 fw-bold title-gradient">Breast Imaging AI Suite</h1>
+            <div class="subtle">MRI • Ultrasound • Mammography • Thermography</div>
+          </div>
+          <span class="badge bg-dark border subtle">Dark theme • Animated</span>
+        </div>
+        <div class="divider"></div>
+        <form id="modality-form" method="post" enctype="multipart/form-data">
+          <div class="row g-3 align-items-end">
+            <div class="col-lg-4 col-md-6">
+              <label class="form-label subtle">Select modality</label>
+              <select class="form-select" name="modality" id="modality">
+                <option value="MRI" {% if (selected_modality or 'MRI') == 'MRI' %}selected{% endif %}>MRI</option>
+                <option value="Ultrasound" {% if selected_modality == 'Ultrasound' %}selected{% endif %}>Ultrasound</option>
+                <option value="Mammography" {% if selected_modality == 'Mammography' %}selected{% endif %}>Mammography</option>
+                <option value="Thermography" {% if selected_modality == 'Thermography' %}selected{% endif %}>Thermography</option>
+              </select>
+            </div>
+            <div class="col-lg-5 col-md-6">
+              <label class="form-label subtle">Upload image</label>
+              <input class="form-control" type="file" name="file" accept="image/png, image/jpeg">
+            </div>
+            <div class="col-lg-3 col-md-12">
+              <button class="btn btn-primary w-100" type="submit">Analyze</button>
+            </div>
+          </div>
+        </form>
+      </div>
 
       {% with messages = get_flashed_messages(with_categories=true) %}
       {% if messages %}
@@ -21,16 +84,18 @@
       {% endif %}
       {% endwith %}
 
-      <form method="post" enctype="multipart/form-data" class="mb-4">
-        <div class="row g-2 align-items-center">
-          <div class="col-lg-5 col-md-6">
-            <input class="form-control" type="file" name="file" accept="image/png, image/jpeg">
+      {% if selected_modality and selected_modality != 'MRI' %}
+      <div class="card mb-3">
+        <div class="card-body">
+          <div class="d-flex align-items-center mb-2">
+            <span class="badge bg-secondary me-2">{{ selected_modality }}</span>
+            <strong class="me-2">Preview</strong>
+            <span class="subtle">Analysis will be enabled soon.</span>
           </div>
-          <div class="col-lg-12 col-md-12 col-sm-12">
-            <button class="btn btn-primary mt-2" type="submit">Predict</button>
-          </div>
+          <p class="subtle mb-0">Currently only MRI is enabled for inference. You can still upload an image and switch back to MRI anytime.</p>
         </div>
-      </form>
+      </div>
+      {% endif %}
 
       {% if image_preview and per_model %}
       <div class="row g-3">
@@ -73,7 +138,7 @@
             <div class="alert alert-warning py-1 px-2 mt-2 mb-0"><small><strong>Unknown reason:</strong> {{ ensemble.unknown_reason }}</small></div>
             {% endif %}
             {% if agreement %}
-            <p class="mt-2 mb-0 text-muted"><small>Agreement: {{ agreement.votes_sick }}/{{ agreement.num_models }} sick ({{ '%.0f' % (agreement.agree_fraction * 100) }}%)</small></p>
+            <p class="mt-2 mb-0 subtle"><small>Agreement: {{ agreement.votes_sick }}/{{ agreement.num_models }} sick ({{ '%.0f' % (agreement.agree_fraction * 100) }}%)</small></p>
             {% endif %}
           </div>
         </div>
@@ -101,6 +166,15 @@
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="{{ url_for('static', filename='plasma.js') }}"></script>
+    <script>
+      const modalitySelect = document.getElementById('modality');
+      const form = document.getElementById('modality-form');
+      modalitySelect?.addEventListener('change', () => {
+        // Submit form on modality change without requiring file
+        form.submit();
+      });
+    </script>
   </body>
   </html>
 

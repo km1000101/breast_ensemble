@@ -262,6 +262,7 @@ def gradcam_overlay(image: Image.Image, model_name: str, model: nn.Module, targe
 def index():
     global MODELS_CACHE
     if request.method == 'POST':
+        selected_modality = request.form.get('modality', 'MRI')
         if 'file' not in request.files:
             flash('No file part', 'error')
             return redirect(request.url)
@@ -275,6 +276,16 @@ def index():
         except Exception:
             flash('Failed to read image', 'error')
             return redirect(request.url)
+
+        # For modalities other than MRI, gracefully inform the user (models not wired yet)
+        if selected_modality != 'MRI':
+            flash(f'{selected_modality} support is coming soon. Currently enabled: MRI.', 'warning')
+            return render_template(
+                'index.html',
+                image_preview=False,
+                strategy='max_prob',
+                selected_modality=selected_modality,
+            )
 
         if not MODELS_CACHE:
             MODELS_CACHE = load_models()
@@ -416,9 +427,10 @@ def index():
             threshold_model=threshold_model,
             threshold_ensemble=threshold_ensemble,
             min_agreement=min_agreement,
+            selected_modality=selected_modality,
         )
 
-    return render_template('index.html', image_preview=False, strategy='max_prob')
+    return render_template('index.html', image_preview=False, strategy='max_prob', selected_modality='MRI')
 
 
 if __name__ == '__main__':
