@@ -4,7 +4,7 @@ class PlasmaBackground {
     this.container = container;
     this.options = {
       color: options.color || '#4C17FD',
-      speed: options.speed || 1,
+      speed: options.speed || 2,
       direction: options.direction || 'forward',
       scale: options.scale || 0.5,
       opacity: options.opacity || 1,
@@ -260,7 +260,7 @@ document.addEventListener('DOMContentLoaded', function() {
   if (body) {
     new PlasmaBackground(body, {
       color: '#4C17FD',
-      speed: 0.8,
+      speed: 2,
       opacity: 0.15,
       mouseInteractive: false
     });

@@ -2,7 +2,7 @@ import os
 import io
 from typing import Dict, Tuple
 
-from flask import Flask, render_template, request, redirect, url_for, flash
+from flask import Flask, render_template, request, redirect, url_for, flash, jsonify
 from werkzeug.utils import secure_filename
 
 import torch
@@ -11,6 +11,13 @@ from torchvision import models, transforms
 from PIL import Image
 import numpy as np
 import base64
+import re
+
+try:
+    import google.generativeai as genai
+    GEMINI_AVAILABLE = True
+except Exception:
+    GEMINI_AVAILABLE = False
 
 try:
     from pytorch_grad_cam import GradCAM
@@ -210,6 +217,7 @@ def predict_image(models_dict: Dict[str, nn.Module], image: Image.Image) -> Tupl
 app = Flask(__name__)
 app.config['SECRET_KEY'] = 'dev'
 app.config['MAX_CONTENT_LENGTH'] = 25 * 1024 * 1024
+app.config['GEMINI_API_KEY'] = os.environ.get('GEMINI_API_KEY')
 
 MODELS_CACHE: Dict[str, nn.Module] = {}
 
@@ -431,6 +439,127 @@ def index():
         )
 
     return render_template('index.html', image_preview=False, strategy='max_prob', selected_modality='MRI')
+
+
+def _is_breast_project_related(text: str) -> bool:
+    if not text:
+        return False
+    t = text.lower()
+    keywords = [
+        # Clinical/topic
+        'breast', 'cancer', 'tumor', 'tumour', 'lesion', 'benign', 'malignant', 'bi-rads', 'birads',
+        'mammography', 'mammogram', 'ultrasound', 'thermography', 'mri', 'contrast', 'dicom', 'radiology',
+        # Project/app specific
+        'ensemble', 'grad-cam', 'cam', 'heatmap', 'confidence', 'probabilities', 'threshold', 'agreement',
+        'insights', 'risk', 'models', 'checkpoint', 'pth', 'torch', 'pytorch', 'flask', 'frontend', 'ui',
+        'densenet121', 'efficientnet', 'resnet50', 'efficientnetb0', 'efficientnetb3',
+        # Data/usage
+        'upload', 'analysis', 'prediction', 'inference', 'healthy', 'sick', 'result', 'explainability',
+    ]
+    return any(k in t for k in keywords)
+
+
+def _build_system_instruction() -> str:
+    return (
+        "You are an assistant for a Breast Imaging AI project. Only answer questions that are directly "
+        "related to: breast cancer; breast imaging (MRI, ultrasound, mammography, thermography); this app's "
+        "functionality, models (DenseNet121, EfficientNetB0/B3, ResNet50), Grad-CAM overlays, ensemble logic, "
+        "confidence thresholds, agreement metrics, and responsible clinical caveats. If asked anything else, "
+        "politely refuse and steer back to breast cancer and this project. Keep responses concise and factual."
+    )
+
+
+@app.route('/api/chat', methods=['POST'])
+def api_chat():
+    if not GEMINI_AVAILABLE:
+        return jsonify({'error': 'Gemini SDK not available on server'}), 500
+
+    api_key = app.config.get('GEMINI_API_KEY')
+    if not api_key:
+        return jsonify({'error': 'GEMINI_API_KEY not configured on server'}), 500
+
+    try:
+        data = request.get_json(force=True) or {}
+    except Exception:
+        return jsonify({'error': 'Invalid JSON body'}), 400
+
+    user_message = (data.get('message') or '').strip()
+    history = data.get('history') or []
+
+    if not user_message:
+        return jsonify({'error': 'Message is required'}), 400
+
+    # Topic guard: only allow breast cancer / project-related questions
+    if not _is_breast_project_related(user_message):
+        return jsonify({
+            'reply': (
+                'I can only answer questions about breast cancer, breast imaging (MRI, ultrasound, '
+                'mammography, thermography), or this project’s models, results, and UI. '
+                'Please ask something related to those topics.'
+            )
+        }), 200
+
+    try:
+        genai.configure(api_key=api_key)
+        # Prefer a recent Flash model; fall back if unavailable in environment
+        preferred_models = [
+            'gemini-2.0-flash',
+            'gemini-1.5-flash',
+        ]
+        model_name = preferred_models[0]
+        model = None
+        for name in preferred_models:
+            try:
+                model = genai.GenerativeModel(name)
+                model_name = name
+                break
+            except Exception:
+                model = None
+        if model is None:
+            return jsonify({'error': 'No suitable Gemini Flash model available'}), 500
+
+        system_instruction = _build_system_instruction()
+
+        # Build prompt with brief chat history (truncate to last 6 turns to keep context small)
+        turns = []
+        for h in history[-6:]:
+            role = (h.get('role') or '').lower()
+            content = (h.get('content') or '').strip()
+            if not content:
+                continue
+            if role == 'user':
+                turns.append({"role": "user", "parts": [content]})
+            else:
+                turns.append({"role": "model", "parts": [content]})
+        turns.append({"role": "user", "parts": [user_message]})
+
+        response = model.generate_content([
+            {"role": "user", "parts": [system_instruction]},
+            *turns
+        ])
+
+        text = (getattr(response, 'text', None) or '').strip()
+        if not text and hasattr(response, 'candidates'):
+            for c in response.candidates or []:
+                parts = getattr(getattr(c, 'content', None), 'parts', None)
+                if parts:
+                    text = ''.join(str(p.text) if hasattr(p, 'text') else str(p) for p in parts).strip()
+                    if text:
+                        break
+
+        if not text:
+            text = 'Sorry, I could not produce a response right now.'
+
+        # Post-filter: ensure reply still respects scope
+        if not _is_breast_project_related(text):
+            text = (
+                'Let’s focus on breast cancer, breast imaging, or this project’s models and results. '
+                'What would you like to know about those?'
+            )
+
+        return jsonify({'reply': text, 'model': model_name})
+    except Exception as e:
+        return jsonify({'error': 'Chat failed', 'detail': str(e)}), 500
 
 
 if __name__ == '__main__':
